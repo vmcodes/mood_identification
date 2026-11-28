@@ -1,0 +1,52 @@
+model,layer,ratio,dead
+original (ReLU6),/features/features.1/conv/conv.0/conv.0.0/Conv,1640.4942626953125,0
+original (ReLU6),/features/features.2/conv/conv.1/conv.1.0/Conv,43.810428619384766,0
+original (ReLU6),/features/features.3/conv/conv.1/conv.1.0/Conv,18.940053939819336,0
+original (ReLU6),/features/features.4/conv/conv.1/conv.1.0/Conv,11.563851356506348,0
+original (ReLU6),/features/features.5/conv/conv.1/conv.1.0/Conv,18.034038543701172,0
+original (ReLU6),/features/features.6/conv/conv.1/conv.1.0/Conv,154.643798828125,0
+original (ReLU6),/features/features.7/conv/conv.1/conv.1.0/Conv,7.564400672912598,0
+original (ReLU6),/features/features.8/conv/conv.1/conv.1.0/Conv,13.340775489807129,0
+original (ReLU6),/features/features.9/conv/conv.1/conv.1.0/Conv,125.60489654541016,0
+original (ReLU6),/features/features.10/conv/conv.1/conv.1.0/Conv,154.1426544189453,0
+original (ReLU6),/features/features.11/conv/conv.1/conv.1.0/Conv,12.810310363769531,0
+original (ReLU6),/features/features.12/conv/conv.1/conv.1.0/Conv,236.2362823486328,0
+original (ReLU6),/features/features.13/conv/conv.1/conv.1.0/Conv,200.70912170410156,0
+original (ReLU6),/features/features.14/conv/conv.1/conv.1.0/Conv,18.08658790588379,0
+original (ReLU6),/features/features.15/conv/conv.1/conv.1.0/Conv,14.534923553466797,0
+original (ReLU6),/features/features.16/conv/conv.1/conv.1.0/Conv,271.577880859375,0
+original (ReLU6),/features/features.17/conv/conv.1/conv.1.0/Conv,116.16698455810547,0
+ReLU control,/features/features.1/conv/conv.0/conv.0.0/Conv,1640.4942626953125,0
+ReLU control,/features/features.2/conv/conv.1/conv.1.0/Conv,43.810428619384766,0
+ReLU control,/features/features.3/conv/conv.1/conv.1.0/Conv,18.940053939819336,0
+ReLU control,/features/features.4/conv/conv.1/conv.1.0/Conv,11.563851356506348,0
+ReLU control,/features/features.5/conv/conv.1/conv.1.0/Conv,18.034038543701172,0
+ReLU control,/features/features.6/conv/conv.1/conv.1.0/Conv,154.643798828125,0
+ReLU control,/features/features.7/conv/conv.1/conv.1.0/Conv,7.564400672912598,0
+ReLU control,/features/features.8/conv/conv.1/conv.1.0/Conv,13.340775489807129,0
+ReLU control,/features/features.9/conv/conv.1/conv.1.0/Conv,125.60489654541016,0
+ReLU control,/features/features.10/conv/conv.1/conv.1.0/Conv,154.1426544189453,0
+ReLU control,/features/features.11/conv/conv.1/conv.1.0/Conv,12.810310363769531,0
+ReLU control,/features/features.12/conv/conv.1/conv.1.0/Conv,236.2362823486328,0
+ReLU control,/features/features.13/conv/conv.1/conv.1.0/Conv,200.70912170410156,0
+ReLU control,/features/features.14/conv/conv.1/conv.1.0/Conv,18.08658790588379,0
+ReLU control,/features/features.15/conv/conv.1/conv.1.0/Conv,14.534923553466797,0
+ReLU control,/features/features.16/conv/conv.1/conv.1.0/Conv,271.577880859375,0
+ReLU control,/features/features.17/conv/conv.1/conv.1.0/Conv,116.16698455810547,0
+equalised,/features/features.1/conv/conv.0/conv.0.0/Conv,242.5905303955078,0
+equalised,/features/features.2/conv/conv.1/conv.1.0/Conv,2.556156873703003,0
+equalised,/features/features.3/conv/conv.1/conv.1.0/Conv,2.76849102973938,0
+equalised,/features/features.4/conv/conv.1/conv.1.0/Conv,3.0400733947753906,0
+equalised,/features/features.5/conv/conv.1/conv.1.0/Conv,2.9555819034576416,0
+equalised,/features/features.6/conv/conv.1/conv.1.0/Conv,32.25202560424805,0
+equalised,/features/features.7/conv/conv.1/conv.1.0/Conv,2.0842134952545166,0
+equalised,/features/features.8/conv/conv.1/conv.1.0/Conv,2.885378122329712,0
+equalised,/features/features.9/conv/conv.1/conv.1.0/Conv,42.60116958618164,0
+equalised,/features/features.10/conv/conv.1/conv.1.0/Conv,81.82518768310547,0
+equalised,/features/features.11/conv/conv.1/conv.1.0/Conv,2.3744778633117676,0
+equalised,/features/features.12/conv/conv.1/conv.1.0/Conv,70.02469635009766,0
+equalised,/features/features.13/conv/conv.1/conv.1.0/Conv,79.05387115478516,0
+equalised,/features/features.14/conv/conv.1/conv.1.0/Conv,25.495641708374023,0
+equalised,/features/features.15/conv/conv.1/conv.1.0/Conv,4.250378131866455,0
+equalised,/features/features.16/conv/conv.1/conv.1.0/Conv,53.29290771484375,0
+equalised,/features/features.17/conv/conv.1/conv.1.0/Conv,100.38294982910156,0

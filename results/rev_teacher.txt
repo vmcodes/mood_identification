@@ -1,0 +1,1 @@
+rev_resnet18_base_s1
