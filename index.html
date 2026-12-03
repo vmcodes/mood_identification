@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Small emotion model on this device</title>
+<style>
+  :root { --bg:#14161a; --card:#1f2228; --ink:#eceff4; --dim:#9aa3b2; --accent:#7cc4ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; padding:12px 16px 40px; }
+  h1 { font-size:18px; margin:4px 0 2px; } p.sub { color:var(--dim); margin:0 0 12px; font-size:13px; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .stage { position:relative; width:100%; max-width:520px; margin:0 auto; background:#000; border-radius:12px; overflow:hidden; }
+  video, #overlay { display:block; width:100%; transform:scaleX(-1); }          /* mirrored selfie view */
+  #overlay { position:absolute; left:0; top:0; height:100%; }
+  select { max-width:100%; width:100%; }
+  select, button, input[type=file] { font:inherit; padding:9px 10px; border-radius:8px; border:1px solid #384050; background:#2a2f38; color:var(--ink); }
+  button.primary { background:#2f6fed; border-color:#2f6fed; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  label { color:var(--dim); font-size:13px; }
+  .pred { font-size:28px; font-weight:700; margin:2px 0 8px; }
+  .bar { display:flex; align-items:center; gap:8px; margin:3px 0; font-size:13px; }
+  .bar span.n { width:68px; color:var(--dim); } .bar .t { flex:1; height:10px; background:#2a2f38; border-radius:5px; overflow:hidden; }
+  .bar .f { height:100%; width:0%; } .bar span.v { width:36px; text-align:right; color:var(--dim); }
+  .stats { color:var(--dim); font-size:13px; } .stats b { color:var(--ink); }
+  .note { color:#f0c674; font-size:12.5px; } .err { color:#ff8a8a; white-space:pre-wrap; }
+  canvas#thumb { width:96px; height:96px; image-rendering:pixelated; border-radius:6px; background:#000; }
+</style>
+</head>
+<body>
+<h1>Small emotion model, running on this device</h1>
+<p class="sub">Compressed ONNX model + onnxruntime-web (WebAssembly). The camera image never leaves this phone; only the library file is downloaded.</p>
+
+<div class="card">
+  <div class="stage"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div>
+  <div class="row">
+    <button id="start" class="primary">Start camera</button>
+    <select id="model"></select>
+  </div>
+  <div class="row">
+    <label>Face box size <input id="size" type="range" min="30" max="95" value="60"></label>
+    <label id="detWrap" style="display:none"><input id="det" type="checkbox"> auto-find face (browser feature)</label>
+  </div>
+  <div class="row"><label>No camera? Try a photo: <input id="file" type="file" accept="image/*"></label></div>
+  <div class="note">Line your face up inside the green square (or tick auto-find if it appears). Good light, face the camera.</div>
+</div>
+
+<div class="card">
+  <div class="pred" id="pred">-</div>
+  <div id="bars"></div>
+  <div class="row"><canvas id="thumb" width="48" height="48"></canvas>
+    <div class="stats" id="stats">Press "Start camera".</div></div>
+  <div class="err" id="err"></div>
+</div>
+
+<div class="card note">
+  The model was trained on small FER+ faces (48x48 grey) only; a phone camera is a <b>new dataset</b>, so expect the dataset shift this project measures:
+  neutral and happy work best; surprise, fear and disgust are often wrong and over-confident. Confidence is not correctness.
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+<script>
+"use strict";
+const CLASSES = ["neutral","happy","surprise","sad","angry","disgust","fear"];
+const COLORS  = ["#c8c8c8","#50c878","#ffc83c","#5096ff","#ff4646","#3ca05a","#c864dc"];
+const MODELS = {
+  pipeA:   {label: "Pipeline A: pruned + KD + INT8 (6.3 MB)",         file: "models/pipeA_int8.onnx",   ch: 3},
+  mbv2:    {label: "MobileNetV2 + KD, INT8 per-channel (2.6 MB)",     file: "models/mbv2_int8_pc.onnx", ch: 3},
+  mbv2rec: {label: "MobileNetV2 INT8 per-tensor + recipe (2.4 MB)",   file: "models/mbv2_int8_pt_recipe.onnx", ch: 3},
+  minix:   {label: "Mini-Xception + KD, FP32 (0.23 MB)",              file: "models/minix_fp32.onnx",   ch: 1},
+};
+const $ = id => document.getElementById(id);
+let session = null, current = null, stream = null, running = false, smooth = null, detector = null;
+const times = [], cap = document.createElement("canvas"), capCtx = cap.getContext("2d", {willReadFrequently: true});
+
+// ---------------------------------------------------------------- preprocessing = the training pipeline
+// gray (0.299R+0.587G+0.114B) -> 48x48 area average (rounded to whole numbers) -> /255 -> bilinear 64x64 (half-pixel) -> (x-0.5)/0.5
+function grayAreaAverage48(imgData, s) {
+  const gray = new Float32Array(s * s), d = imgData.data;
+  for (let i = 0, p = 0; i < s * s; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+  const out = new Uint8ClampedArray(48 * 48);
+  for (let oy = 0; oy < 48; oy++) {
+    const y0 = Math.floor(oy * s / 48), y1 = Math.max(y0 + 1, Math.floor((oy + 1) * s / 48));
+    for (let ox = 0; ox < 48; ox++) {
+      const x0 = Math.floor(ox * s / 48), x1 = Math.max(x0 + 1, Math.floor((ox + 1) * s / 48));
+      let sum = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += gray[y * s + x]; n++; }
+      out[oy * 48 + ox] = Math.round(sum / n);
+    }
+  }
+  return out;
+}
+function to64(gray48) {                       // uint8 48x48 -> Float32 64x64 in [-1,1]
+  const idx = [], w = [];
+  for (let o = 0; o < 64; o++) {
+    const src = (o + 0.5) * 48 / 64 - 0.5, i0 = Math.floor(src), f = src - i0;
+    idx.push([Math.min(Math.max(i0, 0), 47), Math.min(Math.max(i0 + 1, 0), 47)]); w.push(f);
+  }
+  const out = new Float32Array(64 * 64);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const [ya, yb] = idx[y], [xa, xb] = idx[x], fy = w[y], fx = w[x];
+    const top = (gray48[ya * 48 + xa] / 255) * (1 - fx) + (gray48[ya * 48 + xb] / 255) * fx;
+    const bot = (gray48[yb * 48 + xa] / 255) * (1 - fx) + (gray48[yb * 48 + xb] / 255) * fx;
+    out[y * 64 + x] = ((top * (1 - fy) + bot * fy) - 0.5) / 0.5;
+  }
+  return out;
+}
+function toTensor(x64, ch) {
+  if (ch === 1) return new ort.Tensor("float32", x64, [1, 1, 64, 64]);
+  const t = new Float32Array(3 * 4096); t.set(x64, 0); t.set(x64, 4096); t.set(x64, 8192);
+  return new ort.Tensor("float32", t, [1, 3, 64, 64]);
+}
+function softmax(z) { const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0); return e.map(v => v / s); }
+
+// ---------------------------------------------------------------- model
+async function loadModel(key) {
+  $("err").textContent = ""; session = null; current = key;
+  $("stats").textContent = "Loading model ...";
+  try {
+    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+    ort.env.wasm.numThreads = 1;
+    const t0 = performance.now();
+    session = await ort.InferenceSession.create(MODELS[key].file, {executionProviders: ["wasm"], graphOptimizationLevel: "all"});
+    times.length = 0; smooth = null;
+    $("stats").innerHTML = `Model ready (<b>${(performance.now() - t0).toFixed(0)} ms</b> to load). Backend: WebAssembly, 1 thread.`;
+  } catch (e) { $("err").textContent = "Could not load the model: " + e; }
+}
+async function infer(gray48, key = current) {
+  const m = MODELS[key], t = performance.now();
+  const out = await session.run({input: toTensor(to64(gray48), m.ch)});
+  const ms = performance.now() - t;
+  const z = Array.from(out[Object.keys(out)[0]].data);
+  return {z, ms};
+}
+function show(z, ms, gray48) {
+  const p = softmax(z);
+  smooth = smooth ? p.map((v, i) => 0.6 * v + 0.4 * smooth[i]) : p;
+  const q = smooth, k = q.indexOf(Math.max(...q));
+  $("pred").textContent = `${CLASSES[k]}  ${(100 * q[k]).toFixed(0)}%`; $("pred").style.color = COLORS[k];
+  $("bars").innerHTML = CLASSES.map((c, i) => `<div class="bar"><span class="n">${c}</span><div class="t"><div class="f" style="width:${100 * q[i]}%;background:${COLORS[i]}"></div></div><span class="v">${(100 * q[i]).toFixed(0)}</span></div>`).join("");
+  times.push(ms); if (times.length > 30) times.shift();
+  const med = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
+  $("stats").innerHTML = `<b>${med.toFixed(1)} ms</b> per face on this device<br>model: ${MODELS[current].label}`;
+  const c = $("thumb").getContext("2d"), im = c.createImageData(48, 48);
+  for (let i = 0; i < 2304; i++) { const v = gray48[i]; im.data[4 * i] = im.data[4 * i + 1] = im.data[4 * i + 2] = v; im.data[4 * i + 3] = 255; }
+  c.putImageData(im, 0, 0);
+}
+
+// ---------------------------------------------------------------- camera loop
+function cropBox(vw, vh) {
+  const frac = $("size").value / 100, s = Math.floor(Math.min(vw, vh) * frac);
+  return {x: Math.floor((vw - s) / 2), y: Math.floor((vh - s) / 2), s};
+}
+async function detectBox(vw, vh) {                  // optional: browser FaceDetector (if present), coordinates in the mirrored frame
+  try {
+    const faces = await detector.detect($("video"));
+    if (!faces.length) return null;
+    const b = faces.sort((a, c) => c.boundingBox.width - a.boundingBox.width)[0].boundingBox;
+    const s0 = Math.max(b.width, b.height) * 1.2, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const s = Math.floor(Math.min(s0, vw, vh));
+    return {x: Math.min(Math.max(Math.floor(vw - cx - s / 2), 0), vw - s), y: Math.min(Math.max(Math.floor(cy - s / 2), 0), vh - s), s};
+  } catch (e) { return null; }
+}
+async function loop() {
+  if (!running) return;
+  const v = $("video"), vw = v.videoWidth, vh = v.videoHeight;
+  if (vw && session) {
+    cap.width = vw; cap.height = vh;
+    capCtx.save(); capCtx.translate(vw, 0); capCtx.scale(-1, 1); capCtx.drawImage(v, 0, 0); capCtx.restore();   // mirrored, like the PC demo
+    let box = cropBox(vw, vh);
+    if ($("det").checked && detector) box = (await detectBox(vw, vh)) || box;
+    const ov = $("overlay"); ov.width = vw; ov.height = vh;
+    const c = ov.getContext("2d"); c.clearRect(0, 0, vw, vh); c.strokeStyle = "#50dc78"; c.lineWidth = Math.max(2, vw / 160);
+    // the overlay is CSS-mirrored together with the video, so draw in the same (mirrored-frame) coordinates
+    c.strokeRect(vw - box.x - box.s, box.y, box.s, box.s);
+    const g48 = grayAreaAverage48(capCtx.getImageData(box.x, box.y, box.s, box.s), box.s);
+    const r = await infer(g48); show(r.z, r.ms, g48);
+  }
+  setTimeout(() => requestAnimationFrame(loop), 60);
+}
+$("start").onclick = async () => {
+  $("err").textContent = "";
+  if (!window.isSecureContext) { $("err").textContent = "The camera needs a secure page (an https:// address, or localhost). Open the https:// address of this page. If you started it yourself from a PC, open the https address that the PC printed and accept the certificate warning."; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "user", width: {ideal: 640}, height: {ideal: 480}}, audio: false});
+    const v = $("video"); v.srcObject = stream; await v.play();
+    running = true; $("start").textContent = "Camera on"; loop();
+  } catch (e) { $("err").textContent = "Camera not available: " + e.name + ". Allow camera access, or use the photo picker below."; }
+};
+$("file").onchange = async ev => {                  // fallback / test path: one photo, centre square crop
+  const f = ev.target.files[0]; if (!f || !session) return;
+  const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+  const s = Math.min(img.width, img.height), x = Math.floor((img.width - s) / 2), y = Math.floor((img.height - s) / 2);
+  cap.width = cap.height = s; capCtx.drawImage(img, x, y, s, s, 0, 0, s, s);
+  smooth = null; const g48 = grayAreaAverage48(capCtx.getImageData(0, 0, s, s), s);
+  const r = await infer(g48); show(r.z, r.ms, g48);
+};
+for (const k in MODELS) { const o = document.createElement("option"); o.value = k; o.textContent = MODELS[k].label; $("model").appendChild(o); }
+$("model").onchange = () => loadModel($("model").value);
+if ("FaceDetector" in window) { try { detector = new FaceDetector({fastMode: true, maxDetectedFaces: 1}); $("detWrap").style.display = ""; } catch (e) {} }
+window.addEventListener("load", () => { if (typeof ort === "undefined") { $("err").textContent = "Could not load onnxruntime-web from the CDN (no internet on this device?)."; return; } loadModel($("model").value); });
+
+// ---------------------------------------------------------------- self test (used by us on the PC): compares this page with Python
+// open  https://.../index.html?selftest=1   after running  python src/serve_web_demo.py --prepare
+window.runSelfTest = async function () {
+  const ref = await (await fetch("selftest.json")).json(), g48 = Uint8ClampedArray.from(ref.gray48), report = [];
+  const x64 = to64(g48); let s = 0; for (const v of x64) s += v;
+  report.push(`preprocessing: sum of the 64x64 input  js=${s.toFixed(4)}  python=${ref.x64_sum.toFixed(4)}  difference=${Math.abs(s - ref.x64_sum).toExponential(2)}`);
+  for (const key in MODELS) {
+    await loadModel(key);
+    const r = await infer(g48, key), py = ref.models[key];
+    const d = Math.max(...r.z.map((v, i) => Math.abs(v - py[i])));
+    const same = r.z.indexOf(Math.max(...r.z)) === py.indexOf(Math.max(...py));
+    report.push(`${key.padEnd(8)} max logit difference vs python ONNX Runtime = ${d.toExponential(2)}   same predicted class: ${same}   (${r.ms.toFixed(1)} ms)`);
+  }
+  console.log(report.join("\n")); return report;
+};
+if (new URLSearchParams(location.search).get("selftest")) window.addEventListener("load", () => setTimeout(() => window.runSelfTest().then(r => { $("err").textContent = r.join("\n"); }), 800));
+</script>
+</body>
+</html>
